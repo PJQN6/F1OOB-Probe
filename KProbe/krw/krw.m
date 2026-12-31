@@ -1079,20 +1079,34 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (NSURL *)kernelcacheCacheURL {
-    // Look in Documents/KProbe (visible in the sandbox / file browser), not
-    // NSCachesDirectory/Kernelcaches. File name stays kernelcache.<profile>.im4p.
-    NSURL *docs = [[[NSFileManager defaultManager]
-        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask]
-        firstObject];
-    NSURL *directory = [docs URLByAppendingPathComponent:@"KProbe"
-                                               isDirectory:YES];
-    [[NSFileManager defaultManager] createDirectoryAtURL:directory
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
+    // Search Documents/KProbe first, then Library/Caches/Kernelcaches.
+    // File-name match is case-insensitive; default (also download target) is
+    // Documents/KProbe/kernelcache.<profile>.im4p.
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *docs = [[fm URLsForDirectory:NSDocumentDirectory
+                              inDomains:NSUserDomainMask] firstObject];
+    NSURL *caches = [[fm URLsForDirectory:NSCachesDirectory
+                                inDomains:NSUserDomainMask] firstObject];
+    NSURL *docDir = [docs URLByAppendingPathComponent:@"KProbe"
+                                          isDirectory:YES];
+    [fm createDirectoryAtURL:docDir
+        withIntermediateDirectories:YES attributes:nil error:nil];
+    NSURL *cacheDir = [caches URLByAppendingPathComponent:@"Kernelcaches"
+                                              isDirectory:YES];
     NSString *name = [NSString stringWithFormat:@"kernelcache.%@.im4p",
         KRWTargetProfileName(_profile)];
-    return [directory URLByAppendingPathComponent:name];
+    for (NSURL *dir in @[docDir, cacheDir]) {
+        NSURL *exact = [dir URLByAppendingPathComponent:name];
+        if ([fm fileExistsAtPath:exact.path]) return exact;
+        for (NSURL *u in [fm contentsOfDirectoryAtURL:dir
+                           includingPropertiesForKeys:nil options:0 error:nil]) {
+            if ([u.lastPathComponent.lowercaseString
+                    isEqualToString:name.lowercaseString]) {
+                return u;
+            }
+        }
+    }
+    return [docDir URLByAppendingPathComponent:name];
 }
 
 - (NSString *)bundledKernelcachePath {
