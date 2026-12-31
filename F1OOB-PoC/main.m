@@ -48,6 +48,7 @@
 #import <mach/vm_region.h>
 
 #import "krw/krw.h"
+#import "krw/target_profile.h"
 
 static void L(NSString *fmt, ...);
 
