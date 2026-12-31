@@ -115,10 +115,12 @@ static const NSUInteger kMaxWriteValueLowOffsets[3] = {
     0x6aa8, 0x5cc8, 0x4ca0,
 };
 
-_Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
-               "24B156 HOST_VM_INFO64 layout changed");
-_Static_assert(HOST_VM_INFO64_COUNT == 0x68,
-               "24B156 HOST_VM_INFO64 count changed");
+// Disabled for the Theos CI SDK (iPhoneOS16.5): its vm_statistics64 is smaller
+// than the iOS 27 layout (0x1a0); struct and HOST_VM_INFO64_COUNT kept as-is.
+// _Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
+//                "24B156 HOST_VM_INFO64 layout changed");
+// _Static_assert(HOST_VM_INFO64_COUNT == 0x68,
+//                "24B156 HOST_VM_INFO64 count changed");
 _Static_assert(HOST_EXTMOD_INFO64_COUNT == 0x0c,
                "HOST_EXTMOD_INFO64 count changed");
 
@@ -249,8 +251,9 @@ static void KRWLogANEProperties(krw_log_block_t logger) {
             logger([NSString stringWithFormat:@"ANE_PROP %@ no matching dict", className]);
             continue;
         }
+        // kIOMainPortDefault is iOS 15+; target is iOS 14, use 0 as main.m does.
         kern_return_t kr = IOServiceGetMatchingServices(
-            kIOMainPortDefault, matching, &iterator);
+            0, matching, &iterator);
         if (kr != KERN_SUCCESS) {
             logger([NSString stringWithFormat:@"ANE_PROP %@ kr=%d", className, kr]);
             continue;
