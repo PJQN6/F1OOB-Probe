@@ -6,11 +6,21 @@ ARCHS := arm64
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME := F1OOBPoC
-F1OOBPoC_FILES := main.m
+F1OOBPoC_FILES := main.m \
+    krw/krw.m krw/krw_api.m krw/hwx_layout.m krw/target_profile.m \
+    krw/transport.m krw/libkrw_conformance.m \
+    kaslr/kaslr_slide.c kaslr/leak.c \
+    third_party/libgrabkernel2/src/appledb.m \
+    third_party/libgrabkernel2/src/grabkernel.m \
+    third_party/libgrabkernel2/src/utils.m \
+    third_party/partial/src/partial.m
 F1OOBPoC_RESOURCE_FILES := Info.plist
+F1OOBPoC_RESOURCE_DIRS := resources
 F1OOBPoC_FRAMEWORKS := UIKit Foundation IOKit IOSurface Metal
-F1OOBPoC_CFLAGS := -fobjc-arc -O2 -Wall -Wno-unused-variable -Wno-unused-function
-F1OOBPoC_LDFLAGS := -Wl,-platform_version,ios,14.0,14.0
+F1OOBPoC_CFLAGS := -fobjc-arc -O2 -Wall -Wno-unused-variable -Wno-unused-function \
+    -Ikrw -Ikaslr -Ithird_party -Ithird_party/libgrabkernel2/include \
+    -Ithird_party/partial/include
+F1OOBPoC_LDFLAGS := -Wl,-platform_version,ios,14.0,14.0 -lz -lcompression
 F1OOBPoC_CODESIGN_FLAGS := -Sentitlements.plist
 
 include $(THEOS)/makefiles/application.mk
