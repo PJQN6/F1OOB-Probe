@@ -11,12 +11,22 @@
 #import <UIKit/UIKit.h>
 #endif
 #import <sys/sysctl.h>
+#import <dispatch/dispatch.h>
 #import "utils.h"
 
 #define BASE_URL @"https://api.appledb.dev/ios/"
 #define ALL_VERSIONS BASE_URL @"main.json.xz"
 
-NSArray *hostsNeedingAuth = @[@"adcdownload.apple.com", @"download.developer.apple.com", @"developer.apple.com"];
+static NSArray<NSString *> *hostsNeedingAuth(void) {
+    static NSArray<NSString *> *hosts = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        hosts = @[@"adcdownload.apple.com",
+                  @"download.developer.apple.com",
+                  @"developer.apple.com"];
+    });
+    return hosts;
+}
 
 static inline NSString *apiURLForBuild(NSString *osStr, NSString *build) {
     return [NSString stringWithFormat:@"https://api.appledb.dev/ios/%@;%@.json", osStr, build];
@@ -84,7 +94,7 @@ static NSString *bestLinkFromSources(NSArray<NSDictionary<NSString *, id> *> *so
 
         for (NSDictionary<NSString *, id> *link in source[@"links"]) {
             NSURL *url = [NSURL URLWithString:link[@"url"]];
-            if ([hostsNeedingAuth containsObject:url.host]) {
+            if ([hostsNeedingAuth() containsObject:url.host]) {
                 DBGLOG("Skipping link that needs authentication: %s\n", url.absoluteString.UTF8String);
                 continue;
             }
