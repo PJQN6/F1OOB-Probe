@@ -40,6 +40,7 @@
 #import <Metal/Metal.h>
 #import <objc/message.h>
 #import <sys/utsname.h>
+#import <sys/sysctl.h>
 #import <pthread.h>
 #import <string.h>
 #import <dlfcn.h>
@@ -904,8 +905,23 @@ static uint64_t current_task_via_krw(uint64_t slide) {
     return task;
 }
 
+// Print the profile name KRWTargetProfileName() actually returns for this
+// device/build, so the kernelcache file name can be matched exactly.
+static void krw_log_profile_name(void) {
+    struct utsname un;
+    uname(&un);
+    char build[64] = {0};
+    size_t len = sizeof(build);
+    if (sysctlbyname("kern.osversion", build, &len, NULL, 0) != 0) build[0] = 0;
+    const KRWTargetProfile *p = KRWTargetProfileFind(@(un.machine), @(build));
+    L(@"[KRW] profileName=%@ machine=%s build=%s expectedFile=kernelcache.%@.im4p",
+      p ? KRWTargetProfileName(p) : @"<none>", un.machine, build,
+      p ? KRWTargetProfileName(p) : @"<none>");
+}
+
 static void krw_probe_target(uint64_t target_va) {
     L(@"[KRW] probe start target=0x%llx", target_va);
+    krw_log_profile_name();
     if (krw_init(NULL) != KRWStatusOK) {
         L(@"[KRW] init failed: %@", krw_last_error());
         return;

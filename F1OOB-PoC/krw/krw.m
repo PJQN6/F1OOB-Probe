@@ -1079,10 +1079,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (NSURL *)kernelcacheCacheURL {
-    NSURL *caches = [[[NSFileManager defaultManager]
-        URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask]
+    // Look in Documents/F1OOB-PoC (visible in the sandbox / file browser), not
+    // NSCachesDirectory/Kernelcaches. File name stays kernelcache.<profile>.im4p.
+    NSURL *docs = [[[NSFileManager defaultManager]
+        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask]
         firstObject];
-    NSURL *directory = [caches URLByAppendingPathComponent:@"Kernelcaches"
+    NSURL *directory = [docs URLByAppendingPathComponent:@"F1OOB-PoC"
                                                isDirectory:YES];
     [[NSFileManager defaultManager] createDirectoryAtURL:directory
                               withIntermediateDirectories:YES
