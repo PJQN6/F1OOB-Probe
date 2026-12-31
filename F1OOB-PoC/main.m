@@ -64,6 +64,60 @@ typedef kern_return_t (*AccelTransformFn)(IOSurfaceAcceleratorRef, IOSurfaceRef,
                                           IOSurfaceRef, CFDictionaryRef, void *,
                                           void *, void *, void *);
 
+// —— ACCEL 目的地探针：几何 + 哨兵填充/回读 ——
+static void accel_geom_log(const char *tag, IOSurfaceRef s) {
+    if (!s) { L(@"[ACCEL] %s geom: null", tag); return; }
+    L(@"[ACCEL] %s geom w=%zu h=%zu bpe=%zu bpr=%zu planes=%zu alloc=0x%zx",
+      tag, IOSurfaceGetWidth(s), IOSurfaceGetHeight(s),
+      IOSurfaceGetBytesPerElement(s), IOSurfaceGetBytesPerRow(s),
+      IOSurfaceGetPlaneCount(s), IOSurfaceGetAllocSize(s));
+    size_t n = IOSurfaceGetPlaneCount(s);
+    for (size_t i = 0; i < n; i++) {
+        L(@"[ACCEL] %s plane[%zu] base=%p bpr=%zu h=%zu", tag, i,
+          IOSurfaceGetBaseAddressOfPlane(s, i),
+          IOSurfaceGetBytesPerRowOfPlane(s, i),
+          IOSurfaceGetHeightOfPlane(s, i));
+    }
+}
+
+static void accel_canary_fill(const char *tag, IOSurfaceRef s, uint8_t v) {
+    if (!s) return;
+    if (IOSurfaceLock(s, 0, NULL) != KERN_SUCCESS) {
+        L(@"[ACCEL] %s canary fill: lock failed", tag);
+        return;
+    }
+    void *b = IOSurfaceGetBaseAddress(s);
+    size_t n = IOSurfaceGetAllocSize(s);
+    if (b && n) memset(b, v, n);
+    IOSurfaceUnlock(s, 0, NULL);
+    L(@"[ACCEL] %s canary fill=0x%02x bytes=0x%zx base=%p", tag, v, n, b);
+}
+
+static void accel_canary_check(const char *tag, IOSurfaceRef s, uint8_t v) {
+    if (!s) return;
+    if (IOSurfaceLock(s, 0, NULL) != KERN_SUCCESS) {
+        L(@"[ACCEL] %s canary check: lock failed", tag);
+        return;
+    }
+    const uint8_t *b = IOSurfaceGetBaseAddress(s);
+    size_t n = IOSurfaceGetAllocSize(s);
+    size_t changed = 0, first = 0, last = 0;
+    int seen = 0;
+    if (b) {
+        for (size_t i = 0; i < n; i++) {
+            if (b[i] != v) {
+                changed++;
+                if (!seen) { first = i; seen = 1; }
+                last = i;
+            }
+        }
+    }
+    IOSurfaceUnlock(s, 0, NULL);
+    if (!seen) L(@"[ACCEL] %s canary intact alloc=0x%zx (no byte written)", tag, n);
+    else L(@"[ACCEL] %s canary changed=0x%zx/0x%zx first=0x%zx last=0x%zx",
+           tag, changed, n, first, last);
+}
+
 static void accel_probe(IOSurfaceRef surf) {
     NSString *flag = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/run_accel"];
     if (![[NSFileManager defaultManager] fileExistsAtPath:flag]) {
@@ -97,12 +151,16 @@ static void accel_probe(IOSurfaceRef surf) {
     IOSurfaceRef dst = IOSurfaceCreate((__bridge CFDictionaryRef)big);
     L(@"[ACCEL] dst-big=%p alloc=0x%zx", dst, dst ? IOSurfaceGetAllocSize(dst) : 0);
     if (dst) {
+        accel_geom_log("src-F1", surf);
+        accel_geom_log("dst-big", dst);
+        accel_canary_fill("dst-big", dst, 0x5a);
         kr = transfer(accel, surf, dst, NULL, NULL);
         L(@"[ACCEL] transfer(F1->big) -> 0x%x", kr);
         if (kr != KERN_SUCCESS) {
             kr = transfer(accel, surf, dst, (__bridge CFDictionaryRef)@{}, NULL);
             L(@"[ACCEL] transfer(F1->big, empty) -> 0x%x", kr);
         }
+        accel_canary_check("dst-big", dst, 0x5a);
         CFRelease(dst);
     }
 
@@ -114,12 +172,15 @@ static void accel_probe(IOSurfaceRef surf) {
     IOSurfaceRef dst2 = IOSurfaceCreate((__bridge CFDictionaryRef)normal);
     L(@"[ACCEL] dst-normal=%p alloc=0x%zx", dst2, dst2 ? IOSurfaceGetAllocSize(dst2) : 0);
     if (dst2) {
+        accel_geom_log("dst-normal", dst2);
+        accel_canary_fill("dst-normal", dst2, 0x5a);
         kr = transfer(accel, surf, dst2, NULL, NULL);
         L(@"[ACCEL] transfer(F1->normal) -> 0x%x", kr);
         if (transform) {
             kr = transform(accel, surf, dst2, NULL, NULL, NULL, NULL, NULL);
             L(@"[ACCEL] transform(F1->normal) -> 0x%x", kr);
         }
+        accel_canary_check("dst-normal", dst2, 0x5a);
         CFRelease(dst2);
     }
 
