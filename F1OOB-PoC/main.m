@@ -118,6 +118,20 @@ static void accel_canary_check(const char *tag, IOSurfaceRef s, uint8_t v) {
            tag, changed, n, first, last);
 }
 
+static void accel_value_count(const char *tag, IOSurfaceRef s, uint8_t v) {
+    if (!s) return;
+    if (IOSurfaceLock(s, 0, NULL) != KERN_SUCCESS) {
+        L(@"[ACCEL] %s value-count: lock failed", tag);
+        return;
+    }
+    const uint8_t *b = IOSurfaceGetBaseAddress(s);
+    size_t n = IOSurfaceGetAllocSize(s);
+    size_t hits = 0;
+    if (b) for (size_t i = 0; i < n; i++) if (b[i] == v) hits++;
+    IOSurfaceUnlock(s, 0, NULL);
+    L(@"[ACCEL] %s value 0x%02x count=0x%zx/0x%zx", tag, v, hits, n);
+}
+
 static void accel_probe(IOSurfaceRef surf) {
     NSString *flag = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/run_accel"];
     if (![[NSFileManager defaultManager] fileExistsAtPath:flag]) {
@@ -154,6 +168,31 @@ static void accel_probe(IOSurfaceRef surf) {
         accel_geom_log("src-F1", surf);
         accel_geom_log("dst-big", dst);
         accel_canary_fill("dst-big", dst, 0x5a);
+
+        // F1 前后相邻页哨兵：同尺寸 surface 若干，记录与 F1 的 VA 关系
+        IOSurfaceRef guards[8];
+        int gcount = 0;
+        for (int gi = 0; gi < 8; gi++) {
+            NSDictionary *gp = @{
+                @"IOSurfaceWidth": @64, @"IOSurfaceHeight": @64,
+                @"IOSurfaceBytesPerElement": @4,
+                @"IOSurfacePixelFormat": @0x42475241,
+                @"IOSurfaceAllocSize": @0x10000
+            };
+            IOSurfaceRef g = IOSurfaceCreate((__bridge CFDictionaryRef)gp);
+            if (!g) continue;
+            uint8_t cv = (uint8_t)(0x60 + gi);
+            accel_canary_fill("guard", g, cv);
+            L(@"[ACCEL] guard[%d] surf=%p base=%p delta=0x%llx canary=0x%02x", gi, g,
+              IOSurfaceGetBaseAddress(g),
+              (unsigned long long)((uintptr_t)IOSurfaceGetBaseAddress(g) -
+                                   (uintptr_t)IOSurfaceGetBaseAddress(surf)), cv);
+            guards[gcount++] = g;
+        }
+
+        // 把 F1 的真实 0x10000 填成 0x37：transfer 后看 dst 里有没有原样带过来
+        accel_canary_fill("src-F1", surf, 0x37);
+
         kr = transfer(accel, surf, dst, NULL, NULL);
         L(@"[ACCEL] transfer(F1->big) -> 0x%x", kr);
         if (kr != KERN_SUCCESS) {
@@ -161,6 +200,13 @@ static void accel_probe(IOSurfaceRef surf) {
             L(@"[ACCEL] transfer(F1->big, empty) -> 0x%x", kr);
         }
         accel_canary_check("dst-big", dst, 0x5a);
+        accel_value_count("dst-big", dst, 0x37);
+        for (int gi = 0; gi < gcount; gi++) {
+            char gtag[32];
+            snprintf(gtag, sizeof(gtag), "guard[%d]", gi);
+            accel_canary_check(gtag, guards[gi], (uint8_t)(0x60 + gi));
+        }
+        for (int gi = 0; gi < gcount; gi++) CFRelease(guards[gi]);
         CFRelease(dst);
     }
 
