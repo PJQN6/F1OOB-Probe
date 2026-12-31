@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'F1OOB-PoC/**'
+      - 'KProbe/**'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -80,6 +81,24 @@ jobs:
           make clean || true
           make ipa
           ls -la *.ipa 2>/dev/null || find . -name '*.ipa'
+
+      - name: Build KProbe
+        continue-on-error: true
+        working-directory: KProbe
+        run: |
+          set -e
+          export LD_LIBRARY_PATH
+          make clean || true
+          make ipa
+          ls -la *.ipa 2>/dev/null || find . -name '*.ipa'
+
+      - name: Upload unsigned KProbe IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: KProbe-unsigned-ipa-${{ github.run_number }}
+          path: KProbe/*.ipa
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
