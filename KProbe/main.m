@@ -11,10 +11,14 @@
 #import <unistd.h>
 #import "krw/krw.h"
 #import "krw/target_profile.h"
+#import "taskwalk.h"
 
 // 1 = init -> info -> kread32(kernelBase) -> deinit only.
 // 0 = also run the ids/map dump and the SPTM race test.
 #define KP_MINIMAL 1
+
+// 1 = run the read-only, throttled task sampler right after the KRW sanity read.
+#define KP_TASKWALK 1
 
 // iOS 16.5 SDK cannot include <mach/mach_vm.h> (it #errors), same as F1OOB-PoC/main.m.
 extern kern_return_t mach_vm_allocate(vm_map_t target, mach_vm_address_t *address,
@@ -290,6 +294,12 @@ static void kprobe_run(void) {
     L(@"[KP] kread32(kernelBase) rc=%d magic=0x%08x expect=0x%08x -> %s",
       rc, magic, (uint32_t)MH_MAGIC_64,
       (rc == KRWStatusOK && magic == (uint32_t)MH_MAGIC_64) ? @"OK" : @"MISMATCH");
+
+#if KP_TASKWALK
+    L(@"[KP] ---- read-only task walk probe ----");
+    int twr = tw_run(info.kernelSlide, ^(NSString *line) { L(@"[TW] %@", line); });
+    L(@"[KP] task walk probe rc=%d", twr);
+#endif
 
 #if !KP_MINIMAL
     kp_ids_t ids = ktask_from_pid(info.kernelSlide);

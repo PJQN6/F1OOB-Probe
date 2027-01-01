@@ -1,0 +1,24 @@
+#import <Foundation/Foundation.h>
+#import "krw/krw.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Read-only task sampler for iPhone14,2 / iOS 27.2 (24B119).
+/// Never issues a write: every access goes through krw_kreadbuf().
+///
+/// Progress is appended to Documents/KProbe/taskwalk_progress.log and fsync'd
+/// BEFORE each field read, so the last line on disk names the exact read that
+/// was in flight when the kernel died.
+///
+/// Tunables live in Documents/KProbe/taskwalk.cfg (key=value, one per line):
+///   batch_reads=8   reads per throttle window
+///   sleep_ms=50     yield between windows
+///   max_tasks=64    walk cap
+///   scan_lo=0x0     task struct scan start (linkage discovery)
+///   scan_hi=0x200   task struct scan end
+///   map_off=0x28    task->map offset (KProbe main.m calibrated value)
+///   do_walk=1       0 = phases 0..2 only
+/// Returns 0 when the requested phases completed without aborting.
+FOUNDATION_EXPORT int tw_run(uint64_t kernelSlide, krw_log_block_t log);
+
+NS_ASSUME_NONNULL_END

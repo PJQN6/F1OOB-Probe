@@ -6,7 +6,7 @@ ARCHS := arm64
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME := KProbe
-KProbe_FILES := main.m \
+KProbe_FILES := main.m taskwalk.m \
     krw/krw.m krw/krw_api.m krw/hwx_layout.m krw/target_profile.m \
     krw/transport.m krw/libkrw_conformance.m \
     kaslr/kaslr_slide.c kaslr/leak.c \
