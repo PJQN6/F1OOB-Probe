@@ -1657,7 +1657,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // Direction B: route exact writes through the zero-then-max
     // composition (2-plane carrier) instead of the 6-plane exact
     // program, which faults in AppleH11ANEInterface on this build.
-    _exactAsMax = [arguments containsObject:@"--exact-as-max"];
+    // Enabled by default for KProbe: the 6-plane exact restore panics the
+    // device during the first kread64 relay restore on 24B119.
+    _exactAsMax = ![arguments containsObject:@"--exact-as-max-legacy"];
     // Diagnostic escape hatch: kread64 returned the right bytes but the
     // strict relay exact-restore byte comparison failed.  When the restore
     // was issued, the snapshot saved and the controls re-armed, allow the
