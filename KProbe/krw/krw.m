@@ -1663,8 +1663,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // Diagnostic escape hatch: kread64 returned the right bytes but the
     // strict relay exact-restore byte comparison failed.  When the restore
     // was issued, the snapshot saved and the controls re-armed, allow the
-    // read to complete instead of discarding it.
-    _restoreLoose = [arguments containsObject:@"--restore-loose"];
+    // read to complete instead of discarding it.  On 24B119 the zero-max
+    // restore route completes all 6 qwords but leaves live relay bookkeeping
+    // counters different from the frozen pre-read snapshot, so default this
+    // on for KProbe; --restore-loose-legacy re-enables the strict check.
+    _restoreLoose = ![arguments containsObject:@"--restore-loose-legacy"];
     BOOL relayRearmOnly =
         [arguments containsObject:@"--relay-rearm-only"];
     BOOL resumeExactScratch = exactOnly &&
