@@ -17,6 +17,7 @@
 #import "krw/krw.h"
 #import "krw/target_profile.h"
 #import "taskwalk.h"
+#import "trigger_embedded.h"
 
 // 1 = init -> info -> kread32(kernelBase) -> deinit only.
 // 0 = also run the ids/map dump and the SPTM race test.
@@ -421,12 +422,19 @@ static void kprobe_run(void) {
     [self runEmbeddedTrigger:@"trigger_v2_baseline"];
 }
 
+static atomic_int kp_trig_running = 0;
+
+static void kp_trig_objc_log(const char *line, void *ctx) {
+    (void)ctx;
+    L(@"[TRIG] %s", line);
+}
+
 - (void)runEmbeddedTrigger:(NSString *)name {
+    int baseline = [name isEqualToString:@"trigger_v2_baseline"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
-            NSString *exe = [[NSBundle mainBundle] pathForResource:name ofType:nil];
-            if (!exe) {
-                L(@"[TRIG] missing embedded binary %@", name);
+            if (atomic_exchange(&kp_trig_running, 1)) {
+                L(@"[TRIG] already running; ignoring %@", name);
                 return;
             }
             NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/KProbe"];
@@ -444,43 +452,11 @@ static void kprobe_run(void) {
                     if (v > 0) iters = v;
                 }
             }
-            NSString *outPath = [dir stringByAppendingPathComponent:
-                                 [NSString stringWithFormat:@"%@.out", name]];
-            [[NSFileManager defaultManager] removeItemAtPath:outPath error:nil];
-            char itersBuf[32];
-            snprintf(itersBuf, sizeof itersBuf, "%ld", iters);
-            const char *argv[] = {
-                exe.fileSystemRepresentation, itersBuf, NULL
-            };
-            posix_spawn_file_actions_t fa;
-            posix_spawn_file_actions_init(&fa);
-            posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO,
-                outPath.fileSystemRepresentation,
-                O_WRONLY | O_CREAT | O_TRUNC, 0644);
-            posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
-            pid_t pid = 0;
-            extern char **environ;
-            L(@"[TRIG] spawn %@ iters=%ld", name, iters);
-            int rc = posix_spawn(&pid, exe.fileSystemRepresentation, &fa,
-                                 NULL, (char *const *)argv, environ);
-            posix_spawn_file_actions_destroy(&fa);
-            if (rc != 0) {
-                L(@"[TRIG] posix_spawn failed rc=%d (%s). Re-sign the IPA so the embedded helper is valid.",
-                  rc, strerror(rc));
-                return;
-            }
-            int status = 0;
-            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-            NSString *out = [NSString stringWithContentsOfFile:outPath
-                                                      encoding:NSUTF8StringEncoding
-                                                         error:nil] ?: @"";
-            for (NSString *line in [out componentsSeparatedByCharactersInSet:
-                                    [NSCharacterSet newlineCharacterSet]]) {
-                if (line.length) L(@"[TRIG] %@", line);
-            }
-            L(@"[TRIG] %@ finished wait_status=0x%x exited=%d signal=%d",
-              name, (unsigned)status, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
-              WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+            L(@"[TRIG] start %@ iters=%ld (in-process)",
+              baseline ? @"baseline" : @"concurrent", iters);
+            int rc = kp_trigger_run(iters, baseline, kp_trig_objc_log, NULL);
+            L(@"[TRIG] %@ finished rc=%d", name, rc);
+            atomic_store(&kp_trig_running, 0);
         }
     });
 }
