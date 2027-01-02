@@ -98,9 +98,23 @@ jobs:
         run: |
           set -e
           export LD_LIBRARY_PATH
-          make clean || true
-          make all baseline THEOS="$THEOS" SDK="$THEOS/sdks/iPhoneOS15.6.sdk" \
-            TC_BIN="$THEOS/toolchain/linux/iphone/bin" LDID="${THEOS}/bin/ldid"
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          TC_BIN="$THEOS/toolchain/linux/iphone/bin"
+          SDK="$THEOS/sdks/iPhoneOS15.6.sdk"
+          LDID_BIN=$(command -v ldid || true)
+          if [ -z "$LDID_BIN" ]; then
+            LDID_BIN=$(find "$THEOS" -type f -name ldid -perm -u+x 2>/dev/null | head -1 || true)
+          fi
+          echo "TC_BIN=$TC_BIN SDK=$SDK LDID_BIN=$LDID_BIN"
+          test -x "$TC_BIN/clang"
+          test -d "$SDK/usr/include"
+          test -n "$LDID_BIN"
+          "$TC_BIN/clang" -target arm64-apple-ios15.6 -isysroot "$SDK" -O2 -pthread \
+            -Wall -Wextra -o trigger_v2 trigger_v2.c
+          "$LDID_BIN" -S trigger_v2
+          "$TC_BIN/clang" -target arm64-apple-ios15.6 -isysroot "$SDK" -O2 -pthread \
+            -DMODE_SERIAL_BASELINE -o trigger_v2_baseline trigger_v2.c
+          "$LDID_BIN" -S trigger_v2_baseline
           file trigger_v2 trigger_v2_baseline
 
       - name: Embed trigger_v2 into KProbe IPA
@@ -108,9 +122,13 @@ jobs:
           set -e
           APP="KProbe/.theos/ipa/Payload/KProbe.app"
           if [ -f "$APP/KProbe" ] && [ -f trigger/trigger_v2 ]; then
+            LDID_BIN=$(command -v ldid || true)
+            if [ -z "$LDID_BIN" ]; then
+              LDID_BIN=$(find "$THEOS" -type f -name ldid -perm -u+x 2>/dev/null | head -1 || true)
+            fi
             cp -f trigger/trigger_v2 "$APP/trigger_v2"
             chmod 755 "$APP/trigger_v2"
-            "${THEOS}/bin/ldid" -S "$APP/trigger_v2"
+            "$LDID_BIN" -S "$APP/trigger_v2"
             (cd KProbe/.theos/ipa && rm -f ../../KProbe.ipa && zip -qry ../../KProbe.ipa Payload)
             echo "embedded trigger_v2 into KProbe.ipa"
           else
