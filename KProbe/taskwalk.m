@@ -145,7 +145,7 @@ static BOOL tw_resolve_self(uint64_t *out_proc, uint64_t *out_proc_ro, uint64_t 
     uint64_t mask = UINT64_MAX >> shift;
     uint64_t table = desc | 0x00ff000000000000ULL;
     uint64_t index = tw_pid_hash((uint32_t)getpid()) & mask;
-    if (mask < 7 || mask > UINT32_MAX || (mask & (mask + 1)) != 0 || index + 5 > mask) {
+    if (mask < 7 || mask > UINT32_MAX || (mask & (mask + 1)) != 0 || index > mask) {
         tw_log(@"pid-hash geometry invalid mask=0x%llx index=0x%llx", mask, index);
         return NO;
     }
