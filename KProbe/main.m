@@ -9,6 +9,11 @@
 #import <signal.h>
 #import <setjmp.h>
 #import <unistd.h>
+#import <spawn.h>
+#import <sys/wait.h>
+#import <fcntl.h>
+#import <stdlib.h>
+#import <errno.h>
 #import "krw/krw.h"
 #import "krw/target_profile.h"
 #import "taskwalk.h"
@@ -333,6 +338,7 @@ static void kprobe_run(void) {
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) UITextView *tv;
+- (void)runEmbeddedTrigger:(NSString *)name;
 @end
 
 @implementation AppDelegate
@@ -362,6 +368,17 @@ static void kprobe_run(void) {
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(copyLog)];
+    UIBarButtonItem *triggerItem =
+        [[UIBarButtonItem alloc] initWithTitle:@"Trigger"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(runTrigger)];
+    UIBarButtonItem *baselineItem =
+        [[UIBarButtonItem alloc] initWithTitle:@"Baseline"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(runBaseline)];
+    vc.navigationItem.leftBarButtonItems = @[triggerItem, baselineItem];
     UINavigationController *nav =
         [[UINavigationController alloc] initWithRootViewController:vc];
     self.window.rootViewController = nav;
@@ -394,6 +411,78 @@ static void kprobe_run(void) {
         });
     });
     return YES;
+}
+
+- (void)runTrigger {
+    [self runEmbeddedTrigger:@"trigger_v2"];
+}
+
+- (void)runBaseline {
+    [self runEmbeddedTrigger:@"trigger_v2_baseline"];
+}
+
+- (void)runEmbeddedTrigger:(NSString *)name {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            NSString *exe = [[NSBundle mainBundle] pathForResource:name ofType:nil];
+            if (!exe) {
+                L(@"[TRIG] missing embedded binary %@", name);
+                return;
+            }
+            NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/KProbe"];
+            NSString *cfg = [dir stringByAppendingPathComponent:@"trigger.cfg"];
+            long iters = 200000;
+            NSString *cfgText = [NSString stringWithContentsOfFile:cfg
+                                                         encoding:NSUTF8StringEncoding
+                                                            error:nil];
+            for (NSString *raw in [cfgText componentsSeparatedByCharactersInSet:
+                                   [NSCharacterSet newlineCharacterSet]]) {
+                NSString *line = [raw stringByTrimmingCharactersInSet:
+                                  [NSCharacterSet whitespaceCharacterSet]];
+                if ([line hasPrefix:@"iters="]) {
+                    long v = strtol([line substringFromIndex:6].UTF8String, NULL, 10);
+                    if (v > 0) iters = v;
+                }
+            }
+            NSString *outPath = [dir stringByAppendingPathComponent:
+                                 [NSString stringWithFormat:@"%@.out", name]];
+            [[NSFileManager defaultManager] removeItemAtPath:outPath error:nil];
+            char itersBuf[32];
+            snprintf(itersBuf, sizeof itersBuf, "%ld", iters);
+            const char *argv[] = {
+                exe.fileSystemRepresentation, itersBuf, NULL
+            };
+            posix_spawn_file_actions_t fa;
+            posix_spawn_file_actions_init(&fa);
+            posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO,
+                outPath.fileSystemRepresentation,
+                O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+            pid_t pid = 0;
+            extern char **environ;
+            L(@"[TRIG] spawn %@ iters=%ld", name, iters);
+            int rc = posix_spawn(&pid, exe.fileSystemRepresentation, &fa,
+                                 NULL, (char *const *)argv, environ);
+            posix_spawn_file_actions_destroy(&fa);
+            if (rc != 0) {
+                L(@"[TRIG] posix_spawn failed rc=%d (%s). Re-sign the IPA so the embedded helper is valid.",
+                  rc, strerror(rc));
+                return;
+            }
+            int status = 0;
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            NSString *out = [NSString stringWithContentsOfFile:outPath
+                                                      encoding:NSUTF8StringEncoding
+                                                         error:nil] ?: @"";
+            for (NSString *line in [out componentsSeparatedByCharactersInSet:
+                                    [NSCharacterSet newlineCharacterSet]]) {
+                if (line.length) L(@"[TRIG] %@", line);
+            }
+            L(@"[TRIG] %@ finished wait_status=0x%x exited=%d signal=%d",
+              name, (unsigned)status, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+              WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+        }
+    });
 }
 
 - (void)copyLog {

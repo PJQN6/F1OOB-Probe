@@ -129,6 +129,11 @@ jobs:
             cp -f trigger/trigger_v2 "$APP/trigger_v2"
             chmod 755 "$APP/trigger_v2"
             "$LDID_BIN" -S "$APP/trigger_v2"
+            if [ -f trigger/trigger_v2_baseline ]; then
+              cp -f trigger/trigger_v2_baseline "$APP/trigger_v2_baseline"
+              chmod 755 "$APP/trigger_v2_baseline"
+              "$LDID_BIN" -S "$APP/trigger_v2_baseline"
+            fi
             (cd KProbe/.theos/ipa && rm -f ../../KProbe.ipa && zip -qry ../../KProbe.ipa Payload)
             echo "embedded trigger_v2 into KProbe.ipa"
           else
