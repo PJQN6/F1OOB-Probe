@@ -25,6 +25,35 @@
 
 static NSString *const KRWErrorDomain = @"com.0xjohnny.krw";
 
+// A sideloaded app cannot receive launch arguments, so the same diagnostic
+// switches (--kaslr-only, --zero-only, --max-only, --exact-only,
+// --exact-chunk-limit=, --resume-exact-from=, --bootstrap-read-prime-only,
+// --diagnostic-read64=...) can be supplied from Documents/KProbe/krw.args,
+// one argument per line. Blank lines and lines starting with '#' are ignored.
+// The file is read once per process; restart the app to pick up edits.
+static NSArray<NSString *> *KRWLaunchArguments(void) {
+    static NSArray<NSString *> *cached = nil;
+    if (cached) return cached;
+    NSMutableArray<NSString *> *args =
+        [NSProcessInfo.processInfo.arguments mutableCopy] ?: [NSMutableArray array];
+    NSString *path = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/KProbe/krw.args"];
+    NSString *text = [NSString stringWithContentsOfFile:path
+                                               encoding:NSUTF8StringEncoding
+                                                  error:nil];
+    if (text.length) {
+        NSCharacterSet *ws = [NSCharacterSet whitespaceCharacterSet];
+        NSCharacterSet *nl = [NSCharacterSet newlineCharacterSet];
+        for (NSString *raw in [text componentsSeparatedByCharactersInSet:nl]) {
+            NSString *line = [raw stringByTrimmingCharactersInSet:ws];
+            if (line.length == 0 || [line hasPrefix:@"#"]) continue;
+            [args addObject:line];
+        }
+    }
+    cached = [args copy];
+    return cached;
+}
+
 static const uint64_t kScratchChildAOffset = 0x800ULL;
 static const uint64_t kScratchChildBOffset = 0xa00ULL;
 static const uint64_t kScratchAuxOffset = 0xc00ULL;
@@ -654,7 +683,7 @@ static BOOL PatchH12NativeReadCarrier(NSData *source,
         (uint32_t)(relay >> 32),
         (uint32_t)(context >> 32),
     };
-    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+    NSArray<NSString *> *arguments = KRWLaunchArguments();
     BOOL isolateSink =
         [arguments containsObject:@"--h12-read-isolate=sink"];
     BOOL isolateContext =
@@ -1005,7 +1034,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _maxWriteValueSlotMask = 1;
         _h18ZeroDescriptorTypes[0] = 1;
         _h18ZeroDescriptorTypes[1] = 1;
-        _kaslrOnly = [NSProcessInfo.processInfo.arguments
+        _kaslrOnly = [KRWLaunchArguments()
             containsObject:@"--kaslr-only"];
         _suppressLogging = NO;
         if (!_kaslrOnly) {
@@ -1463,7 +1492,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         }
     }
     if (!haveSlide) {
-        NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+        NSArray<NSString *> *arguments = KRWLaunchArguments();
         unsigned timeoutSeconds = 60;
         uint64_t parsedTimeout = 0;
         NSString *timeoutText = ArgumentValue(arguments, @"--kaslr-timeout=");
@@ -1595,12 +1624,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         Hex64(_profile->staticKernelBase), Hex64(slide), Hex64(base),
         Hex64(runtimeTop), Hex64(ringRuntime), Hex64(scratch)]];
     BOOL zeroOnly = [NSProcessInfo.processInfo.environment[@"KRW_ZERO_ONLY"] boolValue] ||
-        [NSProcessInfo.processInfo.arguments containsObject:@"--zero-only"];
+        [KRWLaunchArguments() containsObject:@"--zero-only"];
     BOOL maxOnly = [NSProcessInfo.processInfo.environment[@"KRW_MAX_ONLY"] boolValue] ||
-        [NSProcessInfo.processInfo.arguments containsObject:@"--max-only"];
+        [KRWLaunchArguments() containsObject:@"--max-only"];
     BOOL exactOnly =
-        [NSProcessInfo.processInfo.arguments containsObject:@"--exact-only"];
-    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+        [KRWLaunchArguments() containsObject:@"--exact-only"];
+    NSArray<NSString *> *arguments = KRWLaunchArguments();
     _allowCompletedExactLoad =
         [arguments containsObject:@"--exact-loaded-probe"];
     BOOL bootstrapCountProbe =
@@ -3071,7 +3100,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     const uint64_t logVector = base + kExactLogVectorOffset;
     const uint64_t logBuffer = base + kExactLogBufferOffset;
     const BOOL accumulatorOneProbe =
-        [NSProcessInfo.processInfo.arguments
+        [KRWLaunchArguments()
             containsObject:@"--exact-accumulator-one-probe"];
     uint64_t traceCounter = 0;
     if (__builtin_add_overflow(_profile->traceRingCounter, self.slide,
@@ -3202,7 +3231,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     NSMutableData *model = [_exactWriteTemplate mutableCopy];
     const BOOL literalOneProbe =
-        [NSProcessInfo.processInfo.arguments
+        [KRWLaunchArguments()
             containsObject:@"--exact-literal-one-probe"];
     // H16 reloads the caller's procedure pointer from main-sp+0xe0, while
     // H18 reloads it from main-sp+0xd8.  Each output plane advances four
