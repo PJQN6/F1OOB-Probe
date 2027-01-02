@@ -1665,9 +1665,10 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // was issued, the snapshot saved and the controls re-armed, allow the
     // read to complete instead of discarding it.  On 24B119 the zero-max
     // restore route completes all 6 qwords but leaves live relay bookkeeping
-    // counters different from the frozen pre-read snapshot, so default this
-    // on for KProbe; --restore-loose-legacy re-enables the strict check.
-    _restoreLoose = ![arguments containsObject:@"--restore-loose-legacy"];
+    // counters different from the frozen pre-read snapshot; accepting that
+    // mismatch let the next read panic the ANE relay, so keep this opt-in
+    // and prefer --bootstrap-read-prime-only for read-only probing.
+    _restoreLoose = [arguments containsObject:@"--restore-loose"];
     BOOL relayRearmOnly =
         [arguments containsObject:@"--relay-rearm-only"];
     BOOL resumeExactScratch = exactOnly &&

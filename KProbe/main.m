@@ -349,9 +349,22 @@ static void kprobe_run(void) {
     UIViewController *vc = [UIViewController new];
     self.tv = [[UITextView alloc] initWithFrame:vc.view.bounds];
     self.tv.editable = NO;
+    self.tv.selectable = YES;
+    self.tv.autoresizingMask = UIViewAutoresizingFlexibleWidth |
+                               UIViewAutoresizingFlexibleHeight;
     self.tv.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
     [vc.view addSubview:self.tv];
-    self.window.rootViewController = vc;
+    // Sideloaded/signed installs cannot expose the app container to Filza.
+    // A Copy Log button exports the full transcript through the pasteboard,
+    // and every L() line is also emitted via NSLog for USB device consoles.
+    vc.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithTitle:@"Copy Log"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(copyLog)];
+    UINavigationController *nav =
+        [[UINavigationController alloc] initWithRootViewController:vc];
+    self.window.rootViewController = nav;
     [self.window makeKeyAndVisible];
 
     // Live tail: mirror the on-disk log into the text view while kprobe_run()
@@ -381,6 +394,24 @@ static void kprobe_run(void) {
         });
     });
     return YES;
+}
+
+- (void)copyLog {
+    NSString *text = [NSString stringWithContentsOfFile:gLogPath
+                                               encoding:NSUTF8StringEncoding
+                                                  error:nil] ?: [gLog copy] ?: @"";
+    [UIPasteboard generalPasteboard].string = text;
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"Log Copied"
+                         message:[NSString stringWithFormat:@"%lu bytes on clipboard",
+                                  (unsigned long)text.length]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                           style:UIAlertActionStyleDefault
+                                         handler:nil]];
+    [self.window.rootViewController presentViewController:alert
+                                                 animated:YES
+                                               completion:nil];
 }
 @end
 
