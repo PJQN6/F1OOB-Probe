@@ -198,12 +198,12 @@ int tw_run(uint64_t kernelSlide, krw_log_block_t log) {
     KRWInfo info = krw_info();
     tw_ckpt("PENDING phase=0 field=kernel_magic addr=0x%llx", info.kernelBase);
     uint32_t magic = 0;
-    int rc = tw_read32(info.kernelBase, &magic);
-    tw_log(@"phase0 kernelBase=0x%llx slide=0x%llx magic=0x%08x rc=%d",
-           (unsigned long long)info.kernelBase, (unsigned long long)g_slide, magic, rc);
-    if (rc != KRWStatusOK || magic != 0xfeedfacf) {
+    BOOL ok = tw_read32(info.kernelBase, &magic);
+    tw_log(@"phase0 kernelBase=0x%llx slide=0x%llx magic=0x%08x ok=%d",
+           (unsigned long long)info.kernelBase, (unsigned long long)g_slide, magic, ok);
+    if (!ok || magic != 0xfeedfacf) {
         tw_log(@"phase0 FAILED: cannot read the Mach-O header at kernelBase");
-        tw_ckpt("ABORT phase=0 rc=%d magic=0x%08x", rc, magic);
+        tw_ckpt("ABORT phase=0 ok=%d magic=0x%08x", ok, magic);
         if (g_fd >= 0) { close(g_fd); g_fd = -1; }
         return 1;
     }

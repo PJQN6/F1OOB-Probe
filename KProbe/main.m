@@ -291,7 +291,7 @@ static void kprobe_run(void) {
 
     uint32_t magic = 0;
     int rc = krw_kreadbuf(info.kernelBase, &magic, sizeof(magic));
-    L(@"[KP] kread32(kernelBase) rc=%d magic=0x%08x expect=0x%08x -> %s",
+    L(@"[KP] kread32(kernelBase) rc=%d magic=0x%08x expect=0x%08x -> %@",
       rc, magic, (uint32_t)MH_MAGIC_64,
       (rc == KRWStatusOK && magic == (uint32_t)MH_MAGIC_64) ? @"OK" : @"MISMATCH");
 
