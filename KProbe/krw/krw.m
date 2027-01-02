@@ -1665,10 +1665,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // was issued, the snapshot saved and the controls re-armed, allow the
     // read to complete instead of discarding it.  On 24B119 the zero-max
     // restore route completes all 6 qwords but leaves live relay bookkeeping
-    // counters different from the frozen pre-read snapshot; accepting that
-    // mismatch let the next read panic the ANE relay, so keep this opt-in
-    // and prefer --bootstrap-read-prime-only for read-only probing.
-    _restoreLoose = [arguments containsObject:@"--restore-loose"];
+    // counters different from the frozen pre-read snapshot.  The earlier
+    // ANE panic was traced to speculative __DATA landmark/window reads
+    // touching unmapped __KLDDATA (now disabled by default in taskwalk),
+    // not to accepting this mismatch; all 6 owned pointers and the control
+    // words are restored, so loose mode is the safe default.  Use
+    // --restore-strict to require byte-exact relay comparison.
+    _restoreLoose = ![arguments containsObject:@"--restore-strict"];
     BOOL relayRearmOnly =
         [arguments containsObject:@"--relay-rearm-only"];
     BOOL resumeExactScratch = exactOnly &&
@@ -3859,6 +3862,28 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         restoreVerified = restoreIssued && relayRestored &&
             RelayBytesEqual(relayBefore, relayRestored,
                             _profile->hostVMInfo64Size);
+        if (restoreIssued && relayRestored && !restoreVerified) {
+            NSUInteger diffCount = 0;
+            NSMutableArray<NSString *> *diffs = [NSMutableArray array];
+            NSUInteger limit = MIN(relayBefore.length, relayRestored.length);
+            for (NSUInteger off = 0; off + 8 <= limit; ++off) {
+                uint64_t a = Read64(relayBefore, off);
+                uint64_t b = Read64(relayRestored, off);
+                if (a != b) {
+                    ++diffCount;
+                    if (diffs.count < 8)
+                        [diffs addObject:[NSString stringWithFormat:
+                            @"0x%lx:%@->%@", (unsigned long)off,
+                            Hex64(a), Hex64(b)]];
+                }
+            }
+            [self emit:[NSString stringWithFormat:
+                @"KREAD RESTORE_DIFF before=%lu after=%lu qword_diffs=%lu first=%@",
+                (unsigned long)relayBefore.length,
+                (unsigned long)relayRestored.length,
+                (unsigned long)diffCount,
+                [diffs componentsJoinedByString:@","]]];
+        }
         // A completed read can republish owned lanes after the first restore
         // batch. Compare the snapshot, reapply only differing qwords, and
         // bound the retry count.
