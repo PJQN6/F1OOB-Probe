@@ -1663,15 +1663,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // Diagnostic escape hatch: kread64 returned the right bytes but the
     // strict relay exact-restore byte comparison failed.  When the restore
     // was issued, the snapshot saved and the controls re-armed, allow the
-    // read to complete instead of discarding it.  On 24B119 the zero-max
-    // restore route completes all 6 qwords but leaves live relay bookkeeping
-    // counters different from the frozen pre-read snapshot.  The earlier
-    // ANE panic was traced to speculative __DATA landmark/window reads
-    // touching unmapped __KLDDATA (now disabled by default in taskwalk),
-    // not to accepting this mismatch; all 6 owned pointers and the control
-    // words are restored, so loose mode is the safe default.  Use
-    // --restore-strict to require byte-exact relay comparison.
-    _restoreLoose = ![arguments containsObject:@"--restore-strict"];
+    // read to complete instead of discarding it.  Strict verification is
+    // now the default after fixing the HOST_VM_INFO64 snapshot length bug;
+    // the zero-max restore route completes all 6 qwords and leaves live relay bookkeeping
+    // counters different from the frozen pre-read snapshot.  RelayBytesEqual
+    // now compares the actual HOST_VM_INFO64 snapshot length instead of the
+    // runtime 0x1a0 layout size, so strict verification works on this SDK.
+    _restoreLoose = [arguments containsObject:@"--restore-loose"];
     BOOL relayRearmOnly =
         [arguments containsObject:@"--relay-rearm-only"];
     BOOL resumeExactScratch = exactOnly &&
@@ -3861,7 +3859,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         relayRestored = HostVMInfo64Copy(1, &hostReturn, &hostCount);
         restoreVerified = restoreIssued && relayRestored &&
             RelayBytesEqual(relayBefore, relayRestored,
-                            _profile->hostVMInfo64Size);
+                            sizeof(vm_statistics64_data_t));
         if (restoreIssued && relayRestored && !restoreVerified) {
             NSUInteger diffCount = 0;
             NSMutableArray<NSString *> *diffs = [NSMutableArray array];
@@ -3919,7 +3917,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 relayRestored = HostVMInfo64Copy(1, &hostReturn, &hostCount);
                 restoreVerified = relayRestored &&
                     RelayBytesEqual(relayBefore, relayRestored,
-                                    _profile->hostVMInfo64Size);
+                                    sizeof(vm_statistics64_data_t));
                 [self emit:[NSString stringWithFormat:
                     @"KREAD RESTORE_RETRY_RESULT attempt=%lu fields=%lu verified=%d",
                     (unsigned long)attempt, (unsigned long)retryCount,
@@ -3958,7 +3956,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 HostVMInfo64Copy(1, &hostReturn, &hostCount) : nil;
             restoreVerified = refreshFreezeCurrent && relayRearmedCheck &&
                 RelayBytesEqual(relayRearmed, relayRearmedCheck,
-                                _profile->hostVMInfo64Size);
+                                sizeof(vm_statistics64_data_t));
             if (relayRearmedCheck) relayRestored = relayRearmedCheck;
 
             // Leave the shared cache in its normal, unfrozen state even when

@@ -357,17 +357,16 @@ int tw_run(uint64_t kernelSlide, krw_log_block_t log) {
     //   24B119 far=0xfffffff039fb8000 = 0xfffffff00ad20000 + slide 0x2f298000
     //   is __KLDDATA, which is not mapped at runtime (ESR 0x96000007, L3
     //   translation fault).  Never issue speculative reads by default.
+    // --tw-unsafe-probe is permanently disabled: its static __KLDDATA
+    // landmark address (0xfffffff00ad20000 + slide) is unmapped at runtime,
+    // so the ANE kernel-side ldr takes an L3 translation fault and panics
+    // the whole device (observed twice: far=0xfffffff039fb8000 @ slide
+    // 0x2f298000 and far=0xfffffff03b900000 @ slide 0x30be0000).  No
+    // krw.args switch may re-enable this path.
     BOOL unsafeProbe = NO;
-    NSString *argsPath = [NSHomeDirectory()
-        stringByAppendingPathComponent:@"Documents/KProbe/krw.args"];
-    NSString *argsText = [NSString stringWithContentsOfFile:argsPath
-                                                   encoding:NSUTF8StringEncoding
-                                                      error:nil];
-    if ([argsText rangeOfString:@"--tw-unsafe-probe"].location != NSNotFound) {
-        unsafeProbe = YES;
-    }
+    (void)unsafeProbe;
     if (!unsafeProbe) {
-        tw_log(@"phase0 OK: kread on kernelBase verified; speculative __DATA landmark/window/desc probes DISABLED (add --tw-unsafe-probe to krw.args to force, at panic risk)");
+        tw_log(@"phase0 OK: kread on kernelBase verified; speculative __DATA landmark/window/desc probes DISABLED (permanently disabled: static __KLDDATA is unmapped and panics ANE)");
         tw_ckpt("PASS phase=0 kernel_magic_only");
         if (g_fd >= 0) { close(g_fd); g_fd = -1; }
         return 0;
