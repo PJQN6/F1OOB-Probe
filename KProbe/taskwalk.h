@@ -18,6 +18,16 @@ NS_ASSUME_NONNULL_BEGIN
 ///   scan_hi=0x200   task struct scan end
 ///   map_off=0x28    task->map offset (KProbe main.m calibrated value)
 ///   do_walk=1       0 = phases 0..2 only
+///
+/// Phase 0.5 runs two read-only dynamic-infrastructure checks before phase 1:
+///   [TWLANDMARK] 0xfffffff00ad20000 + slide must start with
+///                "Reading startup extensions."; if not, kread on __DATA is
+///                unreliable and tw_run aborts with rc=5 before phase 1.
+///   [TWWINDOW]   reads -0x8000/+0x4000/+0x8000 around 0xfffffff03fac42d8
+///                looking for a small hi16 (0x000c..0x0038) descriptor shift;
+///                hits are fed to phase 1 as candidate descriptor addresses,
+///                so a constant offset in TW_PID_HASH_DESC_BASE is corrected
+///                automatically. All 0xff37... means kread is unreliable.
 /// Returns 0 when the requested phases completed without aborting.
 FOUNDATION_EXPORT int tw_run(uint64_t kernelSlide, krw_log_block_t log);
 
