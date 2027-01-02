@@ -877,6 +877,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     BOOL _diagnosticReadPoison;
     BOOL _kaslrOnly;
     BOOL _exactAsMax;
+    BOOL _restoreLoose;
     BOOL _suppressLogging;
     uint64_t _kaslrStartTicks;
     BOOL _bulkReadSessionActive;
@@ -1655,6 +1656,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // composition (2-plane carrier) instead of the 6-plane exact
     // program, which faults in AppleH11ANEInterface on this build.
     _exactAsMax = [arguments containsObject:@"--exact-as-max"];
+    // Diagnostic escape hatch: kread64 returned the right bytes but the
+    // strict relay exact-restore byte comparison failed.  When the restore
+    // was issued, the snapshot saved and the controls re-armed, allow the
+    // read to complete instead of discarding it.
+    _restoreLoose = [arguments containsObject:@"--restore-loose"];
     BOOL relayRearmOnly =
         [arguments containsObject:@"--relay-rearm-only"];
     BOOL resumeExactScratch = exactOnly &&
@@ -3965,10 +3971,15 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                          code:38 error:error];
     }
     if (!restoreVerified) {
-        return [self fail:_readPrimeOnly ?
-            @"relay natural-refresh verification failed" :
-            @"relay exact-restore verification failed"
-                         code:39 error:error];
+        if (_restoreLoose && restoreIssued && restoredSaved &&
+            controlsRearmed) {
+            [self emit:@"KREAD RESTORE_LOOSE verified=0"];
+        } else {
+            return [self fail:_readPrimeOnly ?
+                @"relay natural-refresh verification failed" :
+                @"relay exact-restore verification failed"
+                             code:39 error:error];
+        }
     }
     if (!resetCurrent || !resetLast || !controlsRearmed) {
         NSError *resetError = resetCurrentError ?: resetLastError;
