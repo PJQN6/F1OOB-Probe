@@ -354,12 +354,29 @@ static void kprobe_run(void) {
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
 
+    // Live tail: mirror the on-disk log into the text view while kprobe_run()
+    // is still executing.  L() rewrites gLogPath atomically on every line, so
+    // the main thread can read the file instead of sharing gLog across threads.
+    __weak AppDelegate *weakSelf = self;
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        AppDelegate *strongSelf = weakSelf;
+        if (!strongSelf) { [timer invalidate]; return; }
+        NSString *text = [NSString stringWithContentsOfFile:gLogPath
+                                                   encoding:NSUTF8StringEncoding
+                                                      error:nil];
+        if (text.length == 0 || [text isEqualToString:strongSelf.tv.text]) return;
+        strongSelf.tv.text = text;
+        [strongSelf.tv scrollRangeToVisible:NSMakeRange(text.length - 1, 1)];
+    }];
+
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool { kprobe_run(); }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.tv.text = [gLog copy];
+                if (self.tv.text.length > 0)
+                    [self.tv scrollRangeToVisible:NSMakeRange(self.tv.text.length - 1, 1)];
             });
         });
     });
