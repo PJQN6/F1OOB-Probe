@@ -350,8 +350,28 @@ int tw_run(uint64_t kernelSlide, krw_log_block_t log) {
         return 1;
     }
 
-    // ---- phase 0.5: read-only dynamic infrastructure diagnostics ----
-    // Both checks use krw_kreadbuf() only; neither writes to kernel memory.
+    // ---- phase 0.5: speculative read-only probes (OPT-IN) ----
+    // The ANE read gadget performs a plain EL1 load on the forged envelope
+    // (envelope + 0x40 = target).  An unmapped target therefore panics the
+    // kernel in AppleH11ANEInterface instead of returning a kread error:
+    //   24B119 far=0xfffffff039fb8000 = 0xfffffff00ad20000 + slide 0x2f298000
+    //   is __KLDDATA, which is not mapped at runtime (ESR 0x96000007, L3
+    //   translation fault).  Never issue speculative reads by default.
+    BOOL unsafeProbe = NO;
+    NSString *argsPath = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/KProbe/krw.args"];
+    NSString *argsText = [NSString stringWithContentsOfFile:argsPath
+                                                   encoding:NSUTF8StringEncoding
+                                                      error:nil];
+    if ([argsText rangeOfString:@"--tw-unsafe-probe"].location != NSNotFound) {
+        unsafeProbe = YES;
+    }
+    if (!unsafeProbe) {
+        tw_log(@"phase0 OK: kread on kernelBase verified; speculative __DATA landmark/window/desc probes DISABLED (add --tw-unsafe-probe to krw.args to force, at panic risk)");
+        tw_ckpt("PASS phase=0 kernel_magic_only");
+        if (g_fd >= 0) { close(g_fd); g_fd = -1; }
+        return 0;
+    }
     BOOL landmarkOK = tw_verify_data_landmark();
     tw_verify_desc_window();
     if (!landmarkOK) {
