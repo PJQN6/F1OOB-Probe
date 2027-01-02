@@ -1142,6 +1142,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (NSString *)bundledKernelcachePath {
     NSArray<NSString *> *names = @[
+        [NSString stringWithFormat:@"kernelcache.%@.im4p",
+            KRWTargetProfileName(_profile)],
         [NSString stringWithFormat:@"kernelcache.%@",
             KRWTargetProfileName(_profile)],
         @"kernelcache",
