@@ -144,7 +144,7 @@ static int kc_try(const char *path)
 			off = i;
 			break;
 		}
-	if (off) {
+	if (off || !memcmp(raw, "bvx", 3)) {
 		size_t cap = 512u << 20;
 		unsigned char *dst = mmap(NULL, cap, PROT_READ | PROT_WRITE,
 					  MAP_PRIVATE | MAP_ANON, -1, 0);
