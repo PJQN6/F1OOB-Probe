@@ -31,6 +31,10 @@ static kp_trig_log_fn kp_trig_log_cb = NULL;
 static void *kp_trig_log_ctx = NULL;
 static char *kp_trig_region = NULL;
 static size_t kp_trig_region_len = 0;
+static char *kp_trig_a_region = NULL;
+static size_t kp_trig_a_len = 0;
+static char *kp_trig_b_region = NULL;
+static size_t kp_trig_b_len = 0;
 static long kp_trig_iters = 0;
 static int kp_trig_baseline = 0;
 static atomic_int kp_trig_go = 0;
@@ -57,7 +61,7 @@ static void *kp_trig_thread_protect(void *arg) {
     kp_trig_spin_until_go();
     for (long i = 0; i < kp_trig_iters; i++) {
         atomic_fetch_add_explicit(&kp_trig_a_calls, 1, memory_order_relaxed);
-        if (mprotect(kp_trig_region, kp_trig_region_len, prot) != 0)
+        if (mprotect(kp_trig_a_region, kp_trig_a_len, prot) != 0)
             atomic_fetch_add_explicit(&kp_trig_a_err, 1, memory_order_relaxed);
         prot = (prot == PROT_READ) ? (PROT_READ | PROT_WRITE) : PROT_READ;
     }
@@ -70,19 +74,19 @@ static void *kp_trig_thread_object(void *arg) {
     for (long i = 0; i < kp_trig_iters; i++) {
         atomic_fetch_add_explicit(&kp_trig_b_calls, 1, memory_order_relaxed);
 #ifdef MADV_DONTNEED
-        if (madvise(kp_trig_region, kp_trig_region_len, MADV_DONTNEED) != 0)
+        if (madvise(kp_trig_b_region, kp_trig_b_len, MADV_DONTNEED) != 0)
             atomic_fetch_add_explicit(&kp_trig_b_err, 1, memory_order_relaxed);
 #else
-        if (madvise(kp_trig_region, kp_trig_region_len, MADV_FREE) != 0)
+        if (madvise(kp_trig_b_region, kp_trig_b_len, MADV_FREE) != 0)
             atomic_fetch_add_explicit(&kp_trig_b_err, 1, memory_order_relaxed);
 #endif
-        if (mmap(kp_trig_region, kp_trig_region_len, PROT_READ | PROT_WRITE,
+        if (mmap(kp_trig_b_region, kp_trig_b_len, PROT_READ | PROT_WRITE,
                  MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) == MAP_FAILED) {
             atomic_fetch_add_explicit(&kp_trig_b_err, 1, memory_order_relaxed);
             continue;
         }
-        for (size_t off = 0; off < kp_trig_region_len; off += KP_TRIG_PAGE_SIZE)
-            kp_trig_region[off] = (char)(i & 0xff);
+        for (size_t off = 0; off < kp_trig_b_len; off += KP_TRIG_PAGE_SIZE)
+            kp_trig_b_region[off] = (char)(i & 0xff);
     }
     return NULL;
 }
@@ -112,9 +116,29 @@ static int kp_trigger_run(long iters, int baseline,
     for (size_t i = 0; i < kp_trig_region_len; i += KP_TRIG_PAGE_SIZE)
         kp_trig_region[i] = 1;
 
-    kp_trig_emit("region=%p len=0x%zx (1MiB-aligned) iters=%ld mode=%s",
+    if (baseline) {
+        // Control group: both mprotect threads cover the whole 1 MiB span.
+        kp_trig_a_region = kp_trig_region;
+        kp_trig_a_len = kp_trig_region_len;
+        kp_trig_b_region = NULL;
+        kp_trig_b_len = 0;
+    } else {
+        // Split the same 1 MiB leaf-table span into disjoint halves so A's
+        // PROT_READ window cannot make B's user-space store fault with
+        // SIGSEGV.  Both sides still drive the same leaf-table pmap/SPTM
+        // paths; the race is in kernel retype, not in user protection.
+        kp_trig_a_region = kp_trig_region;
+        kp_trig_a_len = kp_trig_region_len / 2;
+        kp_trig_b_region = kp_trig_region + kp_trig_region_len / 2;
+        kp_trig_b_len = kp_trig_region_len / 2;
+    }
+    kp_trig_emit("region=%p len=0x%zx (1MiB-aligned) iters=%ld mode=%s A=[0x%zx,0x%zx) B=[0x%zx,0x%zx)",
                  (void *)kp_trig_region, kp_trig_region_len, kp_trig_iters,
-                 baseline ? "baseline" : "concurrent");
+                 baseline ? "baseline" : "concurrent",
+                 (size_t)(kp_trig_a_region - kp_trig_region),
+                 (size_t)(kp_trig_a_region - kp_trig_region) + kp_trig_a_len,
+                 kp_trig_b_region ? (size_t)(kp_trig_b_region - kp_trig_region) : 0,
+                 kp_trig_b_region ? (size_t)(kp_trig_b_region - kp_trig_region) + kp_trig_b_len : 0);
 
     pthread_t t1, t2;
     int rc1 = pthread_create(&t1, NULL, kp_trig_thread_protect,
