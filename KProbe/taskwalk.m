@@ -135,6 +135,19 @@ static uint32_t tw_pid_hash(uint32_t pid) {
 // pid-hash bucket table. Same walk as ktask_from_pid() in main.m.
 static BOOL tw_resolve_self(uint64_t *out_proc, uint64_t *out_proc_ro, uint64_t *out_task) {
     uint64_t desc = 0;
+    // --- landmark: is kread trustworthy on __DATA at all? ---
+    // 0xfffffff00ad20000 holds "Reading startup extensions." in the static image,
+    // so the first 8 bytes must come back as "Reading " (LE 0x20676e6964616552).
+    {
+        uint64_t lm_addr = 0xfffffff00ad20000ULL + g_slide;
+        uint64_t lm = 0;
+        if (tw_read64(lm_addr, &lm)) {
+            tw_log(@"[TWLANDMARK] addr=0x%llx val=0x%016llx expect=0x20676e6964616552 %@",
+                   lm_addr, lm, (lm == 0x20676e6964616552ULL) ? @"PASS" : @"MISMATCH");
+        } else {
+            tw_log(@"[TWLANDMARK] read failed addr=0x%llx", lm_addr);
+        }
+    }
     tw_ckpt("PENDING phase=1 field=pid_hash_desc addr=0x%llx", TW_PID_HASH_DESC_BASE + g_slide);
     if (!tw_read64(TW_PID_HASH_DESC_BASE + g_slide, &desc) || !desc) return NO;
     unsigned shift = (unsigned)((desc >> 48) & 0xff);
@@ -161,6 +174,19 @@ static BOOL tw_resolve_self(uint64_t *out_proc, uint64_t *out_proc_ro, uint64_t 
         (table & 7ULL) != 0) {
         tw_log(@"[TWGATE] FAIL table out of range or unaligned table=0x%llx index=0x%llx",
                table, index);
+        // --- window probe: is the desc slot itself off by a constant? ---
+        // A real desc has a small shift in bits[63:48] (0x000c..0x0038).
+        static const long long woffs[3] = { -0x8000, 0x4000, 0x8000 };
+        for (int wi = 0; wi < 3; wi++) {
+            uint64_t wa = (uint64_t)((long long)(TW_PID_HASH_DESC_BASE + g_slide) + woffs[wi]);
+            uint64_t wv = 0;
+            if (tw_read64(wa, &wv)) {
+                tw_log(@"[TWWINDOW] off=%+lld addr=0x%llx val=0x%016llx hi16=0x%04llx",
+                       woffs[wi], wa, wv, (unsigned long long)((wv >> 48) & 0xffffULL));
+            } else {
+                tw_log(@"[TWWINDOW] off=%+lld addr=0x%llx read failed", woffs[wi], wa);
+            }
+        }
         return NO;
     }
     uint64_t link = 0;
